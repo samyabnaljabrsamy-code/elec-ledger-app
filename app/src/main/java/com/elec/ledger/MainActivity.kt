@@ -192,7 +192,7 @@ private fun JobsListScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "${job.clientName} — ${job.jobType}",
+                                    text = "${job.clientName} —${job.jobType}",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 16.sp,
                                     color = NavyDark
@@ -333,6 +333,8 @@ private fun JobStatementScreen(
     var withdrawnInput by remember { mutableStateOf("") }
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var showPreviewDialog by remember { mutableStateOf(false) }
+    var editingEntryIndex by remember { mutableStateOf<Int?>(null) }
+    var deletingEntryIndex by remember { mutableStateOf<Int?>(null) }
 
     val entriesList = remember(entriesVersion, job.entries.size) { job.entries.toList() }
     val totalCost = entriesList.sumOf { it.workCost }
@@ -356,7 +358,7 @@ private fun JobStatementScreen(
                 Icon(Icons.Default.ArrowBack, contentDescription = "رجوع", tint = Color.White)
             }
             Text(
-                text = "كشف حساب ${job.clientName} ${job.jobType}",
+                text = "كشف حساب ${job.clientName}${job.jobType}",
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
                 fontSize = 16.sp,
@@ -489,7 +491,7 @@ private fun JobStatementScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "كشف حساب ${job.clientName} ${job.jobType}",
+                    text = "كشف حساب ${job.clientName}${job.jobType}",
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp
@@ -509,6 +511,7 @@ private fun JobStatementScreen(
                         HeaderCell("المسحوب (عليه)", 105)
                         HeaderCell("التكلفة (له)", 105)
                         HeaderCell("وصف العمل / التفاصيل", 190)
+                        HeaderCell("إجراءات", 88)
                     }
 
                     var runningBalance = 0.0
@@ -521,6 +524,11 @@ private fun JobStatementScreen(
                             BodyCell(if (entry.withdrawn > 0) fmtNum(entry.withdrawn) else "-", 105, CrimsonBanner, entry.withdrawn > 0)
                             BodyCell(if (entry.workCost > 0) fmtNum(entry.workCost) else "-", 105, GreenAccent, entry.workCost > 0)
                             BodyCell(entry.description, 190, NavyDark)
+                            ActionCell(
+                                widthDp = 88,
+                                onEdit = { editingEntryIndex = idx },
+                                onDelete = { deletingEntryIndex = idx }
+                            )
                         }
                     }
 
@@ -529,195 +537,8 @@ private fun JobStatementScreen(
                         BodyCell("إجمالي العمليات", 204, NavyDark, true)
                         BodyCell(fmtNum(totalWithdrawn), 105, CrimsonBanner, true)
                         BodyCell(fmtNum(totalCost), 105, GreenAccent, true)
-                        BodyCell(job.currency, 190, NavyDark, true)
+                        BodyCell(job.currency, 278, NavyDark, true)
                     }
 
                     // سطر الفرق النهائي
-                    Row(modifier = Modifier.background(Color(0xFFFFF8E1))) {
-                        BodyCell("الفرق النهائي (التكلفة - المسحوب)", 414, NavyDark, true)
-                        BodyCell("${fmtNum(finalDiff)} ${job.currency}", 295, if (finalDiff < 0) CrimsonBanner else GreenAccent, true)
-                    }
-                }
-            }
-        }
-    }
-
-    if (showPreviewDialog) {
-        StatementPrintPreviewDialog(
-            job = job,
-            onDismiss = { showPreviewDialog = false }
-        )
-    }
-}
-
-@Composable
-private fun StatementPrintPreviewDialog(
-    job: ClientJob,
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    val html = remember(job.entries.size) { LedgerExporter.buildStatementHtml(job) }
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.88f),
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
-        ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(NavyDark)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("معاينة وطباعة PDF", color = Color.White, fontWeight = FontWeight.Bold)
-                    Row {
-                        IconButton(onClick = {
-                            webViewRef?.let { wv ->
-                                val printManager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
-                                val adapter = wv.createPrintDocumentAdapter("كشف_${job.clientName}")
-                                printManager.print(
-                                    "كشف حساب ${job.clientName}",
-                                    adapter,
-                                    PrintAttributes.Builder().build()
-                                )
-                            }
-                        }) {
-                            Icon(Icons.Default.Print, contentDescription = "طباعة", tint = Color.White)
-                        }
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Default.Close, contentDescription = "إغلاق", tint = Color.White)
-                        }
-                    }
-                }
-
-                AndroidView(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    factory = { ctx ->
-                        WebView(ctx).apply {
-                            settings.javaScriptEnabled = false
-                            settings.builtInZoomControls = true
-                            settings.displayZoomControls = false
-                            webViewClient = WebViewClient()
-                            loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
-                            webViewRef = this
-                        }
-                    },
-                    update = { wv ->
-                        wv.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun HeaderCell(text: String, widthDp: Int) {
-    Surface(
-        color = Color.Transparent,
-        border = BorderStroke(0.6.dp, Color(0xFFB0BEC5)),
-        modifier = Modifier.width(widthDp.dp)
-    ) {
-        Box(modifier = Modifier.padding(6.dp), contentAlignment = Alignment.Center) {
-            Text(text, fontWeight = FontWeight.Bold, fontSize = 11.sp, color = NavyDark, maxLines = 1)
-        }
-    }
-}
-
-@Composable
-private fun BodyCell(text: String, widthDp: Int, color: Color, bold: Boolean = false) {
-    Surface(
-        color = Color.Transparent,
-        border = BorderStroke(0.6.dp, Color(0xFFCFD8DC)),
-        modifier = Modifier.width(widthDp.dp)
-    ) {
-        Box(modifier = Modifier.padding(6.dp), contentAlignment = Alignment.Center) {
-            Text(
-                text = text,
-                color = color,
-                fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
-                fontSize = 11.sp,
-                textAlign = TextAlign.Center
-            )
-        }
-    }
-}
-
-private fun fmtNum(v: Double): String = String.format(Locale.US, "%,.0f", v)
-
-private fun saveJobs(context: Context, jobs: List<ClientJob>) {
-    val arr = JSONArray()
-    jobs.forEach { job ->
-        val obj = JSONObject().apply {
-            put("id", job.id)
-            put("clientName", job.clientName)
-            put("jobType", job.jobType)
-            put("phone", job.phone)
-            put("address", job.address)
-            put("currency", job.currency)
-            val entriesArr = JSONArray()
-            job.entries.forEach { e ->
-                entriesArr.put(
-                    JSONObject().apply {
-                        put("id", e.id)
-                        put("dateText", e.dateText)
-                        put("description", e.description)
-                        put("workCost", e.workCost)
-                        put("withdrawn", e.withdrawn)
-                    }
-                )
-            }
-            put("entries", entriesArr)
-        }
-        arr.put(obj)
-    }
-    context.getSharedPreferences("elec_ledger_prefs", Context.MODE_PRIVATE)
-        .edit()
-        .putString("jobs_json", arr.toString())
-        .apply()
-}
-
-private fun loadJobs(context: Context): List<ClientJob> {
-    val raw = context.getSharedPreferences("elec_ledger_prefs", Context.MODE_PRIVATE)
-        .getString("jobs_json", null) ?: return emptyList()
-    return try {
-        val arr = JSONArray(raw)
-        (0 until arr.length()).map { i ->
-            val obj = arr.getJSONObject(i)
-            val entries = mutableListOf<LedgerEntry>()
-            val entriesArr = obj.optJSONArray("entries") ?: JSONArray()
-            for (j in 0 until entriesArr.length()) {
-                val eObj = entriesArr.getJSONObject(j)
-                entries.add(
-                    LedgerEntry(
-                        id = eObj.optString("id"),
-                        dateText = eObj.optString("dateText"),
-                        description = eObj.optString("description"),
-                        workCost = eObj.optDouble("workCost", 0.0),
-                        withdrawn = eObj.optDouble("withdrawn", 0.0)
-                    )
-                )
-            }
-            ClientJob(
-                id = obj.optString("id"),
-                clientName = obj.optString("clientName"),
-                jobType = obj.optString("jobType"),
-                phone = obj.optString("phone"),
-                address = obj.optString("address"),
-                currency = obj.optString("currency", "ريال"),
-                entries = entries
-            )
-        }
-    } catch (_: Exception) {
-        emptyList()
-    }
-}
+                    Row(modifier = Modifier.background(Color(0xFFFFF
