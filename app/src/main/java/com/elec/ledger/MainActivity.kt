@@ -90,12 +90,16 @@ fun ElecLedgerApp() {
 
     var selectedJobId by remember { mutableStateOf<String?>(null) }
     var showAddJobDialog by remember { mutableStateOf(false) }
+    var refreshTick by remember { mutableStateOf(0) }
 
-    val selectedJob = jobs.find { it.id == selectedJobId }
+    val selectedJob = remember(selectedJobId, refreshTick, jobs.size) {
+        jobs.find { it.id == selectedJobId }
+    }
 
     if (selectedJob == null) {
         JobsListScreen(
             jobs = jobs,
+            refreshTick = refreshTick,
             onOpenAddJob = { showAddJobDialog = true },
             onSelectJob = { selectedJobId = it.id }
         )
@@ -103,7 +107,10 @@ fun ElecLedgerApp() {
         JobStatementScreen(
             job = selectedJob,
             onBack = { selectedJobId = null },
-            onDataChanged = { saveJobs(context, jobs) }
+            onDataChanged = {
+                saveJobs(context, jobs)
+                refreshTick++
+            }
         )
     }
 
@@ -113,6 +120,7 @@ fun ElecLedgerApp() {
             onSave = { newJob ->
                 jobs.add(0, newJob)
                 saveJobs(context, jobs)
+                refreshTick++
                 showAddJobDialog = false
                 selectedJobId = newJob.id
             }
@@ -123,6 +131,7 @@ fun ElecLedgerApp() {
 @Composable
 private fun JobsListScreen(
     jobs: List<ClientJob>,
+    refreshTick: Int,
     onOpenAddJob: () -> Unit,
     onSelectJob: (ClientJob) -> Unit
 ) {
@@ -174,9 +183,14 @@ private fun JobsListScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(jobs, key = { it.id }) { job ->
-                    val totalCost = job.entries.sumOf { it.workCost }
-                    val totalWithdrawn = job.entries.sumOf { it.withdrawn }
-                    val diff = totalCost - totalWithdrawn
+                    val totals = remember(job.id, refreshTick, job.entries.size) {
+                        val cost = job.entries.sumOf { it.workCost }
+                        val withdrawn = job.entries.sumOf { it.withdrawn }
+                        Triple(cost, withdrawn, cost - withdrawn)
+                    }
+                    val totalCost = totals.first
+                    val totalWithdrawn = totals.second
+                    val diff = totals.third
 
                     Card(
                         modifier = Modifier
@@ -185,14 +199,17 @@ private fun JobsListScreen(
                         shape = RoundedCornerShape(14.dp),
                         colors = CardDefaults.cardColors(containerColor = Color.White)
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "${job.clientName} —${job.jobType}",
+                                    text = "${job.clientName} — ${job.jobType}",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 16.sp,
                                     color = NavyDark
@@ -220,9 +237,24 @@ private fun JobsListScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("التكلفة: ${fmtNum(totalCost)}", color = GreenAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                Text("المسحوب: ${fmtNum(totalWithdrawn)}", color = CrimsonBanner, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                Text("الفرق: ${fmtNum(diff)}", color = NavyDark, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "التكلفة: ${fmtNum(totalCost)}",
+                                    color = GreenAccent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "المسحوب: ${fmtNum(totalWithdrawn)}",
+                                    color = CrimsonBanner,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "الفرق: ${fmtNum(diff)}",
+                                    color = NavyDark,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }
@@ -322,7 +354,7 @@ private fun JobStatementScreen(
     onDataChanged: () -> Unit
 ) {
     val context = LocalContext.current
-    var entriesVersion by remember { mutableIntStateOf(0) }
+    var entriesVersion by remember { mutableStateOf(0) }
 
     val defaultDate = remember {
         SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
@@ -358,7 +390,7 @@ private fun JobStatementScreen(
                 Icon(Icons.Default.ArrowBack, contentDescription = "رجوع", tint = Color.White)
             }
             Text(
-                text = "كشف حساب ${job.clientName}${job.jobType}",
+                text = "كشف حساب ${job.clientName} ${job.jobType}",
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
                 fontSize = 16.sp,
@@ -482,7 +514,7 @@ private fun JobStatementScreen(
                 }
             }
 
-            // شريط عنوان الكشف كما في الصورة
+            // شريط عنوان الكشف
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -491,7 +523,7 @@ private fun JobStatementScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "كشف حساب ${job.clientName}${job.jobType}",
+                    text = "كشف حساب ${job.clientName} ${job.jobType}",
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp
@@ -541,4 +573,358 @@ private fun JobStatementScreen(
                     }
 
                     // سطر الفرق النهائي
-                    Row(modifier = Modifier.background(Color(0xFFFFF
+                    Row(modifier = Modifier.background(Color(0xFFFFF8E1))) {
+                        BodyCell("الفرق النهائي (التكلفة - المسحوب)", 414, NavyDark, true)
+                        BodyCell("${fmtNum(finalDiff)} ${job.currency}", 383, if (finalDiff < 0) CrimsonBanner else GreenAccent, true)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showPreviewDialog) {
+        StatementPrintPreviewDialog(
+            job = job,
+            entriesSnapshot = entriesList,
+            onDismiss = { showPreviewDialog = false }
+        )
+    }
+
+    editingEntryIndex?.let { idx ->
+        val currentEntry = job.entries.getOrNull(idx)
+        if (currentEntry != null) {
+            EditEntryDialog(
+                entry = currentEntry,
+                onDismiss = { editingEntryIndex = null },
+                onSave = { updated ->
+                    job.entries[idx] = updated
+                    entriesVersion++
+                    onDataChanged()
+                    statusMsg = "تم تعديل العملية وتحديث الكشف"
+                    editingEntryIndex = null
+                }
+            )
+        }
+    }
+
+    deletingEntryIndex?.let { idx ->
+        val currentEntry = job.entries.getOrNull(idx)
+        if (currentEntry != null) {
+            AlertDialog(
+                onDismissRequest = { deletingEntryIndex = null },
+                title = { Text("تأكيد الحذف", fontWeight = FontWeight.Bold, color = CrimsonBanner) },
+                text = { Text("هل تريد حذف العملية: \"${currentEntry.description}\"؟") },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            job.entries.removeAt(idx)
+                            entriesVersion++
+                            onDataChanged()
+                            statusMsg = "تم حذف العملية وتحديث الكشف"
+                            deletingEntryIndex = null
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = CrimsonBanner)
+                    ) {
+                        Text("حذف")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { deletingEntryIndex = null }) { Text("إلغاء") }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatementPrintPreviewDialog(
+    job: ClientJob,
+    entriesSnapshot: List<LedgerEntry>,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val html = remember(entriesSnapshot) { LedgerExporter.buildStatementHtml(job) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.88f),
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White)
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(NavyDark)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("معاينة وطباعة PDF", color = Color.White, fontWeight = FontWeight.Bold)
+                    Row {
+                        IconButton(onClick = {
+                            webViewRef?.let { wv ->
+                                val printManager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
+                                val adapter = wv.createPrintDocumentAdapter("كشف_${job.clientName}")
+                                printManager.print(
+                                    "كشف حساب ${job.clientName}",
+                                    adapter,
+                                    PrintAttributes.Builder().build()
+                                )
+                            }
+                        }) {
+                            Icon(Icons.Default.Print, contentDescription = "طباعة", tint = Color.White)
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Default.Close, contentDescription = "إغلاق", tint = Color.White)
+                        }
+                    }
+                }
+
+                AndroidView(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            settings.javaScriptEnabled = false
+                            settings.builtInZoomControls = true
+                            settings.displayZoomControls = false
+                            webViewClient = WebViewClient()
+                            loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+                            webViewRef = this
+                        }
+                    },
+                    update = { wv ->
+                        wv.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionCell(
+    widthDp: Int,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Surface(
+        color = Color.Transparent,
+        border = BorderStroke(0.6.dp, Color(0xFFCFD8DC)),
+        modifier = Modifier.width(widthDp.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    Icons.Default.Edit,
+                    contentDescription = "تعديل",
+                    tint = NavyMid,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+            IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = "حذف",
+                    tint = CrimsonBanner,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditEntryDialog(
+    entry: LedgerEntry,
+    onDismiss: () -> Unit,
+    onSave: (LedgerEntry) -> Unit
+) {
+    var dateText by remember { mutableStateOf(entry.dateText) }
+    var description by remember { mutableStateOf(entry.description) }
+    var workCostInput by remember {
+        mutableStateOf(if (entry.workCost == 0.0) "" else entry.workCost.toString())
+    }
+    var withdrawnInput by remember {
+        mutableStateOf(if (entry.withdrawn == 0.0) "" else entry.withdrawn.toString())
+    }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("تعديل العملية", fontWeight = FontWeight.Bold, color = NavyDark) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = dateText,
+                    onValueChange = { dateText = it },
+                    label = { Text("التاريخ") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it; error = null },
+                    label = { Text("وصف العمل / التفاصيل") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = workCostInput,
+                    onValueChange = { workCostInput = it; error = null },
+                    label = { Text("تكلفة العمل (له)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = withdrawnInput,
+                    onValueChange = { withdrawnInput = it; error = null },
+                    label = { Text("المبلغ المسحوب (عليه)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                error?.let { Text(it, color = CrimsonBanner, fontSize = 12.sp) }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val cost = workCostInput.trim().ifEmpty { "0" }.toDoubleOrNull()
+                    val withdrawn = withdrawnInput.trim().ifEmpty { "0" }.toDoubleOrNull()
+                    if (cost == null || withdrawn == null) {
+                        error = "أدخل أرقاماً صحيحة في المبالغ"
+                        return@Button
+                    }
+                    if (description.isBlank() && cost == 0.0 && withdrawn == 0.0) {
+                        error = "أدخل وصفاً أو مبلغاً واحداً على الأقل"
+                        return@Button
+                    }
+                    onSave(
+                        entry.copy(
+                            dateText = dateText.trim().ifBlank { entry.dateText },
+                            description = description.trim().ifBlank { "عمل كهربائي" },
+                            workCost = cost,
+                            withdrawn = withdrawn
+                        )
+                    )
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = GreenAccent)
+            ) {
+                Text("حفظ التعديل")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
+}
+
+@Composable
+private fun HeaderCell(text: String, widthDp: Int) {
+    Surface(
+        color = Color.Transparent,
+        border = BorderStroke(0.6.dp, Color(0xFFB0BEC5)),
+        modifier = Modifier.width(widthDp.dp)
+    ) {
+        Box(modifier = Modifier.padding(6.dp), contentAlignment = Alignment.Center) {
+            Text(text, fontWeight = FontWeight.Bold, fontSize = 11.sp, color = NavyDark, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun BodyCell(text: String, widthDp: Int, color: Color, bold: Boolean = false) {
+    Surface(
+        color = Color.Transparent,
+        border = BorderStroke(0.6.dp, Color(0xFFCFD8DC)),
+        modifier = Modifier.width(widthDp.dp)
+    ) {
+        Box(modifier = Modifier.padding(6.dp), contentAlignment = Alignment.Center) {
+            Text(
+                text = text,
+                color = color,
+                fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+                fontSize = 11.sp,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+private fun fmtNum(v: Double): String = String.format(Locale.US, "%,.0f", v)
+
+private fun saveJobs(context: Context, jobs: List<ClientJob>) {
+    val arr = JSONArray()
+    jobs.forEach { job ->
+        val obj = JSONObject().apply {
+            put("id", job.id)
+            put("clientName", job.clientName)
+            put("jobType", job.jobType)
+            put("phone", job.phone)
+            put("address", job.address)
+            put("currency", job.currency)
+            val entriesArr = JSONArray()
+            job.entries.forEach { e ->
+                entriesArr.put(
+                    JSONObject().apply {
+                        put("id", e.id)
+                        put("dateText", e.dateText)
+                        put("description", e.description)
+                        put("workCost", e.workCost)
+                        put("withdrawn", e.withdrawn)
+                    }
+                )
+            }
+            put("entries", entriesArr)
+        }
+        arr.put(obj)
+    }
+    context.getSharedPreferences("elec_ledger_prefs", Context.MODE_PRIVATE)
+        .edit()
+        .putString("jobs_json", arr.toString())
+        .apply()
+}
+
+private fun loadJobs(context: Context): List<ClientJob> {
+    val raw = context.getSharedPreferences("elec_ledger_prefs", Context.MODE_PRIVATE)
+        .getString("jobs_json", null) ?: return emptyList()
+    return try {
+        val arr = JSONArray(raw)
+        (0 until arr.length()).map { i ->
+            val obj = arr.getJSONObject(i)
+            val entries = mutableListOf<LedgerEntry>()
+            val entriesArr = obj.optJSONArray("entries") ?: JSONArray()
+            for (j in 0 until entriesArr.length()) {
+                val eObj = entriesArr.getJSONObject(j)
+                entries.add(
+                    LedgerEntry(
+                        id = eObj.optString("id"),
+                        dateText = eObj.optString("dateText"),
+                        description = eObj.optString("description"),
+                        workCost = eObj.optDouble("workCost", 0.0),
+                        withdrawn = eObj.optDouble("withdrawn", 0.0)
+                    )
+                )
+            }
+            ClientJob(
+                id = obj.optString("id"),
+                clientName = obj.optString("clientName"),
+                jobType = obj.optString("jobType"),
+                phone = obj.optString("phone"),
+                address = obj.optString("address"),
+                currency = obj.optString("currency", "ريال"),
+                entries = entries
+            )
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
